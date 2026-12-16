@@ -67,8 +67,38 @@ WORK="$CACHE/work"
 DERIVED="$WORK/DerivedData"
 rm -rf "$OUTPUT.partial"; mkdir -p "$OUTPUT.partial" "$WORK"
 frameworks=()
-# LibDovi has no x86_64 tvOS Simulator slice, so that one is arm64 only (Apple silicon Macs).
-for entry in 'iOS|iphoneos|' 'iOS Simulator|iphonesimulator|' 'tvOS|appletvos|' 'tvOS Simulator|appletvsimulator|ARCHS=arm64' 'macOS|macosx|'; do
+# Fork CI only ships an iPhone IPA, so only the iOS slice is built (upstream builds five platforms).
+# Resolve packages first, then break up the PerFrameBenchmark expression that Xcode 26.6's type
+# checker times out on (run 49859691967, PerFrameBenchmark.swift:407) in the checkout.
+(cd "$PACKAGE" && xcodebuild -resolvePackageDependencies -scheme AetherBridge \
+  -derivedDataPath "$DERIVED" -onlyUsePackageVersionsFromResolvedFile > "$WORK/resolve.log" 2>&1) \
+  || { tail -40 "$WORK/resolve.log"; exit 1; }
+benchmark="$DERIVED/SourcePackages/checkouts/AetherEngine/Sources/AetherEngine/Diagnostics/PerFrameBenchmark.swift"
+chmod u+w "$benchmark"
+python3 - "$benchmark" <<'PYEOF'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+old = '''        return nals.flatMap { nal in
+            [UInt8(nal.count >> 24 & 0xFF), UInt8(nal.count >> 16 & 0xFF), UInt8(nal.count >> 8 & 0xFF),
+             UInt8(nal.count & 0xFF)] + nal
+        }'''
+new = '''        var packet: [UInt8] = []
+        for nal in nals {
+            let count = UInt32(nal.count)
+            packet.append(UInt8((count >> 24) & 0xFF))
+            packet.append(UInt8((count >> 16) & 0xFF))
+            packet.append(UInt8((count >> 8) & 0xFF))
+            packet.append(UInt8(count & 0xFF))
+            packet.append(contentsOf: nal)
+        }
+        return packet'''
+if old not in text:
+    sys.exit("PerFrameBenchmark patch target not found; upstream changed, re-check before building")
+path.write_text(text.replace(old, new, 1))
+print("Patched PerFrameBenchmark.swift type-check timeout expression")
+PYEOF
+for entry in 'iOS|iphoneos|'; do
   IFS='|' read -r platform sdk archs <<< "$entry"
   echo "Building YXAether for $platform"
   # Release, every architecture of the platform (the Mac app is universal). The package's own Package.resolved pins
