@@ -354,6 +354,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # Let UIKit and Core Animation use ProMotion rates during gestures and transitions.
         CADisableMinimumFrameDurationOnPhone: true
+        # The playback Live Activity (App/LiveActivityManager.swift): the Dynamic Island tap opens the app.
+        NSSupportsLiveActivities: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         # Save Frame in the player (#1342), and Save Code to Photos, where a sign-in code can be scanned by the app on the same phone.

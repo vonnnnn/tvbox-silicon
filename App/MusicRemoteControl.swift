@@ -138,6 +138,7 @@ extension Store {
     private func update() {
         let music = store.music, center = MPNowPlayingInfoCenter.default()
         guard let track = music.track, store.playing == nil, !NovelReadAloud.shared.isActive else {
+            LiveActivityManager.shared.hide(owner: .music)
             if active {
                 active = false
                 for (command, target) in targets { command.removeTarget(target) }
@@ -208,6 +209,9 @@ extension Store {
         case .idle: .stopped
         default: .paused
         }
+        // The song itself, never the lyric line: the island must not churn with the lyrics.
+        LiveActivityManager.shared.show(owner: .music, title: track.title, subtitle: track.artistLine,
+                                        isPlaying: music.phase == .playing, isVideo: false)
     }
 
     private func loadArtwork(_ url: URL?) {

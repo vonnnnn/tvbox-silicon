@@ -3719,9 +3719,12 @@ private final class AVKitParts: @unchecked Sendable {
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = session.paused ? .paused : .playing
+        LiveActivityManager.shared.show(owner: .video, title: self.title, subtitle: "",
+                                        isPlaying: !session.paused, isVideo: true)
     }
 
     func stop() {
+        LiveActivityManager.shared.hide(owner: .video)
         for (command, target) in targets { command.removeTarget(target) }
         targets = []
         artworkTask?.cancel(); artworkTask = nil; artworkSource = nil; artwork = nil
