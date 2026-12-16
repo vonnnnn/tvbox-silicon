@@ -33,7 +33,7 @@ jobs:
           java-version: "19"
 
       - name: Install XcodeGen and Maven
-        run: brew install xcodegen maven
+        run: brew install xcodegen maven autoconf automake libtool
 
       - name: Cache native runtimes
         uses: actions/cache@v4
