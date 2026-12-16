@@ -74,11 +74,12 @@ jobs:
         run: Scripts/build-apple-python.sh ios
 
       - name: Generate Xcode project
-        run: xcodegen generate
-
+        run: |
+            mkdir -p build/ScriptHost build/PythonHost
+            xcodegen generate
       - name: Build unsigned app (Debug)
         run: |
-          set -o pipefail
+          set -o pipefail          
           xcodebuild -project TVBox.xcodeproj -scheme TVBox-iOS \
             -configuration Debug \
             -destination 'generic/platform=iOS' \
