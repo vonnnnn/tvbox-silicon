@@ -64,7 +64,9 @@ trap 'rmdir "$CACHE/lock"' EXIT
 
 # RECIPE
 WORK="$CACHE/work"
-DERIVED="$WORK/DerivedData"
+# Xcode doesn't rebuild a package dependency when only the traits enabled on it change (Package.swift's
+# `traits:`), so a DerivedData built without them would be reused as it is: each Package.swift gets its own.
+DERIVED="$WORK/DerivedData-$(shasum -a 256 "$PACKAGE/Package.swift" | cut -c1-8)"
 rm -rf "$OUTPUT.partial"; mkdir -p "$OUTPUT.partial" "$WORK"
 frameworks=()
 # Fork CI only ships an iPhone IPA, so only the iOS slice is built (upstream builds five platforms).
@@ -114,6 +116,17 @@ for entry in 'iOS|iphoneos|'; do
   mkdir -p "$WORK/slices/$sdk"
   rm -rf "$WORK/slices/$sdk/YXAether.framework"
   cp -R "$framework" "$WORK/slices/$sdk/"
+  # AetherEngine's resources (the silent Atmos clip its Atmos/E-AC-3 JOC path plays, its privacy manifest) are a
+  # SwiftPM bundle next to the framework, not in it. Its `Bundle.module` looks in the main bundle's resources and in
+  # the resources of the binary it is compiled into, and traps when neither has it (#7125: every E-AC-3 Atmos title
+  # quit the app), so the bundle goes into YXAether.framework's resources.
+  resources="$products/AetherEngine_AetherEngine.bundle"
+  [ -d "$resources" ] || { echo "No AetherEngine_AetherEngine.bundle in $products" >&2; exit 1; }
+  if [ "$sdk" = macosx ]; then
+    cp -R "$resources" "$WORK/slices/$sdk/YXAether.framework/Versions/A/Resources/"
+  else
+    cp -R "$resources" "$WORK/slices/$sdk/YXAether.framework/"
+  fi
   # The app runs on iOS and tvOS 17.0 and loads YXAether only on 17.4 or later (`AetherEngineLoader`). An embedded
   # framework that claims a newer system than the app is refused by App Store validation, so it claims the app's.
   case "$sdk" in
@@ -126,6 +139,7 @@ for entry in 'iOS|iphoneos|'; do
     sdkversion=$(xcrun vtool -show-build "$binary" | awk '$1 == "sdk" { print $2; exit }')
     xcrun vtool -set-build-version "$vplatform" 17.0 "$sdkversion" -replace -output "$binary" "$binary"
     plutil -replace MinimumOSVersion -string 17.0 "$WORK/slices/$sdk/YXAether.framework/Info.plist"
+    plutil -replace MinimumOSVersion -string 17.0 "$WORK/slices/$sdk/YXAether.framework/AetherEngine_AetherEngine.bundle/Info.plist"
   fi
   frameworks+=(-framework "$WORK/slices/$sdk/YXAether.framework")
 done
