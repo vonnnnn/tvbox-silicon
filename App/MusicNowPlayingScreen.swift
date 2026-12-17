@@ -49,6 +49,11 @@ struct MusicNowPlayingScreen: View {
                     // Swipes turn the deck and run the shelf: a swipe down mustn't close the player too. The chevron does.
                     .interactiveDismissDisabled()
                     .nowPlayingSheetGround { Color.black }
+            } else if [.sleeve, .vinyl, .minimal, .neon, .cassette].contains(MusicSkinAccess.shared.showing) && !sideways {
+                MusicExtraSkinNowPlaying(skin: MusicSkinAccess.shared.showing,
+                                         menu: moreMenu(music) { Image(systemName: "ellipsis").font(.system(size: 15, weight: .bold)).frame(width: 36, height: 36).contentShape(.rect) },
+                                         close: Self.coversScreen ? { music.presentsPlayer = false } : nil)
+                    .presentationDragIndicator(.visible)
             } else if MusicSkinAccess.shared.showing == .glass && !sideways {
                 MusicGlassPhone(menu: moreMenu(music) { Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).frame(width: 34, height: 34).contentShape(.rect) },
                                 close: Self.coversScreen ? { music.presentsPlayer = false } : nil)
@@ -830,7 +835,9 @@ private struct MusicNowPlayingWait: View {
     @ViewBuilder private var ground: some View {
         switch shown {
         case .studio: MusicStudioLook.ground
-        case .glass, .turntable: Color.black
+        case .glass, .turntable, .sleeve, .vinyl, .neon: Color.black
+        case .minimal: Color.white
+        case .cassette: Color(red: 0.96, green: 0.92, blue: 0.84)
         case .standard:
             LinearGradient(colors: [tint.blend(with: .black, by: 0.2), tint.blend(with: .black, by: 0.62)], startPoint: .top, endPoint: .bottom)
         }

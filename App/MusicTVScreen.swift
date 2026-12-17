@@ -207,7 +207,7 @@ private struct MusicTVContent: View {
             case .glass: MusicGlassTV(showsLyrics: showsLyrics)
             case .studio: MusicStudioTV(showsLyrics: showsLyrics)
             case .turntable: MusicTurntableTV(showsLyrics: showsLyrics)
-            case .standard: standard
+            case .standard, .sleeve, .vinyl, .minimal, .neon, .cassette: standard
             }
         }
         .id(showing)

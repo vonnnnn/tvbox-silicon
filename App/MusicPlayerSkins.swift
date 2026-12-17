@@ -21,6 +21,16 @@ enum MusicPlayerSkin: String, CaseIterable, Identifiable, Sendable {
     /// A record player in 3D, with the queue as a shelf of sleeves beside it (MusicTurntableNowPlaying; MusicTurntableTV on
     /// Apple TV).
     case turntable
+    /// Sleeve-style: a large cover over its own blurred colours, spare type under it (MusicExtraSkinNowPlaying).
+    case sleeve
+    /// The cover as a vinyl record on black.
+    case vinyl
+    /// White and spare: a small cover, black type, much empty room.
+    case minimal
+    /// Black with cyan and magenta glow, monospaced type.
+    case neon
+    /// A cassette: warm card, the cover as its label, two reels under it.
+    case cassette
 
     static let key = "music.playerSkin"
     var id: String { rawValue }
@@ -32,6 +42,11 @@ enum MusicPlayerSkin: String, CaseIterable, Identifiable, Sendable {
         // Its own key: "Studio" alone is a film's studio in the other languages (出品公司).
         case .studio: L10n.text("Studio (Player Style)")
         case .turntable: L10n.text("Turntable")
+        case .sleeve: L10n.text("Sleeve")
+        case .vinyl: L10n.text("Vinyl")
+        case .minimal: L10n.text("Minimal")
+        case .neon: L10n.text("Neon")
+        case .cassette: L10n.text("Cassette")
         }
     }
 
@@ -1534,6 +1549,131 @@ struct MusicGlassTV: View {
                     .clipShape(shape)
             }
             .padding(.leading, -60)
+        }
+    }
+}
+#endif
+
+#if !os(tvOS)
+/// The extra styles added in this fork (Sleeve, Vinyl, Minimal, Neon, Cassette): one layout — cover, song, scrubber,
+/// transport, a few lyric lines — dressed five ways. Free, like every style here.
+struct MusicExtraSkinNowPlaying<Menu: View>: View {
+    @Environment(Store.self) private var store
+    let skin: MusicPlayerSkin
+    let menu: Menu
+    var close: (() -> Void)? = nil
+
+    private var ink: Color { skin == .minimal || skin == .cassette ? .black : .white }
+    private var dim: Color { ink.opacity(0.55) }
+    private var accent: Color {
+        switch skin {
+        case .neon: Color(red: 0, green: 0.95, blue: 1)
+        case .cassette: Color(red: 0.85, green: 0.35, blue: 0.15)
+        case .vinyl: Color(red: 0.9, green: 0.25, blue: 0.2)
+        default: ink
+        }
+    }
+
+    var body: some View {
+        let music = store.music
+        ZStack {
+            background(music).ignoresSafeArea()
+            VStack(spacing: 18) {
+                HStack {
+                    if let close {
+                        Button { close() } label: {
+                            Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold))
+                                .frame(width: 36, height: 36).contentShape(.rect)
+                        }.buttonStyle(.plain).accessibilityLabel(L10n.text("Close"))
+                    }
+                    Spacer()
+                    menu
+                }
+                .foregroundStyle(ink)
+                cover(music)
+                VStack(spacing: 6) {
+                    Text(music.track?.title ?? "")
+                        .font(skin == .neon ? .system(size: 24, weight: .bold, design: .monospaced)
+                              : .system(size: skin == .minimal ? 20 : 26, weight: .bold))
+                        .foregroundStyle(ink).lineLimit(2).multilineTextAlignment(.center)
+                    Text(music.track?.artistLine ?? "")
+                        .font(skin == .neon ? .system(size: 15, design: .monospaced) : .system(size: 16))
+                        .foregroundStyle(dim).lineLimit(1)
+                }
+                MusicScrubber()
+                HStack(spacing: 36) {
+                    Button { music.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 24)) }
+                        .buttonStyle(.plain).foregroundStyle(ink).accessibilityLabel(L10n.text("Previous"))
+                    MusicSkinPlayButton(diameter: 64, fill: accent, ink: skin == .minimal ? .white : .black)
+                    Button { music.next() } label: { Image(systemName: "forward.fill").font(.system(size: 24)) }
+                        .buttonStyle(.plain).foregroundStyle(ink).disabled(!music.canAdvance)
+                        .accessibilityLabel(L10n.text("Next"))
+                }
+                MusicSkinLyrics(lines: 3, before: 1, size: 14, currentSize: 17, lit: ink, dim: dim)
+                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+            }
+            .padding(.horizontal, 28).padding(.vertical, 16)
+            .frame(maxWidth: 560)
+        }
+    }
+
+    @ViewBuilder private func background(_ music: MusicPlaybackSession) -> some View {
+        switch skin {
+        case .sleeve:
+            ZStack {
+                MusicArtwork(url: music.track?.artwork, cornerRadius: 0)
+                    .blur(radius: 60).overlay(Color.black.opacity(0.45))
+            }
+        case .minimal: Color.white
+        case .cassette: Color(red: 0.96, green: 0.92, blue: 0.84)
+        case .neon:
+            LinearGradient(colors: [.black, Color(red: 0.08, green: 0, blue: 0.16)], startPoint: .top, endPoint: .bottom)
+        default: Color.black
+        }
+    }
+
+    @ViewBuilder private func cover(_ music: MusicPlaybackSession) -> some View {
+        switch skin {
+        case .vinyl:
+            ZStack {
+                Circle().fill(Color(white: 0.08))
+                ForEach(1..<6) { ring in
+                    Circle().stroke(Color.white.opacity(0.08), lineWidth: 1)
+                        .frame(width: 300 - CGFloat(ring) * 34, height: 300 - CGFloat(ring) * 34)
+                }
+                MusicArtwork(url: music.track?.artwork, size: 150, cornerRadius: 75)
+                    .clipShape(Circle())
+                Circle().fill(Color.black).frame(width: 18, height: 18)
+                Circle().stroke(Color.white.opacity(0.5), lineWidth: 2).frame(width: 18, height: 18)
+            }
+            .frame(width: 300, height: 300)
+            .shadow(color: .black.opacity(0.6), radius: 24, y: 12)
+        case .cassette:
+            VStack(spacing: 14) {
+                MusicArtwork(url: music.track?.artwork, size: 230, cornerRadius: 10)
+                HStack(spacing: 70) {
+                    ForEach(0..<2) { _ in
+                        ZStack {
+                            Circle().stroke(Color.black.opacity(0.7), lineWidth: 3).frame(width: 44, height: 44)
+                            Image(systemName: "gearshape.fill").font(.system(size: 20)).foregroundStyle(.black.opacity(0.7))
+                        }
+                    }
+                }
+            }
+            .padding(20)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.55)))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.black.opacity(0.15)))
+        case .minimal:
+            MusicArtwork(url: music.track?.artwork, size: 180, cornerRadius: 4)
+        case .neon:
+            MusicArtwork(url: music.track?.artwork, size: 280, cornerRadius: 16)
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color(red: 1, green: 0.2, blue: 0.85), lineWidth: 2))
+                .shadow(color: Color(red: 0, green: 0.95, blue: 1).opacity(0.8), radius: 22)
+                .shadow(color: Color(red: 1, green: 0.2, blue: 0.85).opacity(0.6), radius: 40)
+        default:
+            MusicArtwork(url: music.track?.artwork, size: 320, cornerRadius: 20)
+                .shadow(color: .black.opacity(0.5), radius: 30, y: 16)
         }
     }
 }

@@ -459,6 +459,7 @@ struct MusicMacNowPlaying: View {
             case .glass: MusicGlassNowPlaying(menu: menu)
             case .studio: MusicStudioNowPlaying(menu: menu)
             case .turntable: MusicTurntableNowPlaying(menu: menu)
+            case .sleeve, .vinyl, .minimal, .neon, .cassette: MusicExtraSkinNowPlaying(skin: showing, menu: menu)
             }
         }
         .id(showing)
@@ -488,7 +489,8 @@ struct MusicMacNowPlaying: View {
         case .standard: .dark
         case .glass: system
         case .studio: .light
-        case .turntable: .dark
+        case .turntable, .sleeve, .vinyl, .neon: .dark
+        case .minimal, .cassette: .light
         }
     }
 
