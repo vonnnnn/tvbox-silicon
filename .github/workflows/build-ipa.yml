@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: groundbox-macos
     timeout-minutes: 360
     env:
       AETHER: ${{ inputs.aether }}
