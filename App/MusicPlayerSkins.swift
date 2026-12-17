@@ -35,8 +35,8 @@ enum MusicPlayerSkin: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Glass and Studio are Pro's (MusicSkinAccess); Standard and Turntable are free for everyone.
-    var proOnly: Bool { self == .glass || self == .studio }
+    /// All styles are free in this fork (upstream locks Glass and Studio behind Pro, MusicSkinAccess).
+    var proOnly: Bool { false }
 
     /// The styles offered: all of them where Pro can be had; the free ones alone in App Store builds, which have no Pro
     /// (as the Pro app icons).
@@ -344,7 +344,7 @@ struct MusicPlayerStyleSection: View {
                     Text(L10n.text("How Now Playing looks. It's also in the song's More menu."))
                     #endif
                 }
-                if !AccountStore.shared.isPro { Text(MusicSkinAccess.shared.note) }
+                if !AccountStore.shared.isPro, MusicPlayerSkin.offered.contains(where: \.proOnly) { Text(MusicSkinAccess.shared.note) }
             }
         }
     }
