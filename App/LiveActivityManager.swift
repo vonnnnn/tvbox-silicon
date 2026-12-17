@@ -37,6 +37,9 @@ import Foundation
         }
         let content = ActivityContent(state: state, staleDate: nil)
         if let activity {
+            // Activity is not Sendable in this SDK; the manager is @MainActor and this is
+            // the only reference sent out, so the update cannot race another access.
+            nonisolated(unsafe) let activity = activity
             Task { await activity.update(content) }
         } else {
             activity = try? Activity.request(attributes: PlaybackActivityAttributes(), content: content, pushType: nil)
@@ -54,6 +57,7 @@ import Foundation
     }
 
     private func end(_ activity: Activity<PlaybackActivityAttributes>) {
+        nonisolated(unsafe) let activity = activity
         Task { await activity.end(nil, dismissalPolicy: .immediate) }
     }
 }
