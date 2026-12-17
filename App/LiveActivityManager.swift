@@ -21,6 +21,9 @@ import Foundation
     /// Shows or updates the activity. Callers report on every Now Playing write; nothing is
     /// sent to the system until the title, subtitle or playing state actually changes.
     func show(owner: Owner, title: String, subtitle: String, isPlaying: Bool, isVideo: Bool) {
+        // Disabled: with a matching provisioning profile the system Now Playing
+        // island returns to the app, so the own Live Activity is not needed.
+        return
         guard !title.isEmpty else { return }
         let state = PlaybackActivityAttributes.ContentState(title: title, subtitle: subtitle,
                                                              isPlaying: isPlaying, isVideo: isVideo)
