@@ -178,6 +178,7 @@ typealias MusicTrack = TVCore.MusicTrack
     private var recovery = MusicRecovery()
     private var interruption = MusicInterruption()
     private var interruptionObserver: NSObjectProtocol?
+    private var routeChangeObserver: NSObjectProtocol?
     private var itemObservation: NSKeyValueObservation?
     private var rateObservation: NSKeyValueObservation?
     private var observers: [NSObjectProtocol] = []
@@ -295,6 +296,14 @@ typealias MusicTrack = TVCore.MusicTrack
             let began = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
             let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
             MainActor.assumeIsolated { self?.interrupted(began: began, mayResume: options.contains(.shouldResume)) }
+        }
+        // Taking an earbud out (or unplugging headphones) pauses instead of
+        // falling back to the speaker.
+        routeChangeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: AVAudioSession.sharedInstance(), queue: .main) { [weak self] note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
+                .flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            let previous = note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription
+            MainActor.assumeIsolated { self?.routeChanged(reason: reason, previous: previous) }
         }
         #endif
     }
@@ -1756,6 +1765,34 @@ typealias MusicTrack = TVCore.MusicTrack
         guard interruption.ended(shouldResume: mayResume, paused: paused), track != nil, hasStream else { return }
         Diagnostics.shared.record(.info, "music", "plays again after an interruption")
         activateAudioSession(); player.play(); phase = .loading
+    }
+
+    /// Pause when the headphones go away. Unplugging or disconnecting
+    /// reports `.oldDeviceUnavailable`; taking one Bluetooth bud out often
+    /// only reconfigures the route (the output falls back to the speaker
+    /// or the other bud), so also compare the previous route's outputs
+    /// with the current ones. Route changes that keep the same headphone
+    /// output (track switches, category changes) don't pause.
+    private func routeChanged(reason: AVAudioSession.RouteChangeReason?, previous: AVAudioSessionRouteDescription?) {
+        guard phase == .playing || phase == .loading else { return }
+        if reason == .oldDeviceUnavailable {
+            Diagnostics.shared.record(.info, "music", "pauses: headphones disconnected")
+            pause()
+            return
+        }
+        guard reason == .routeConfigurationChange || reason == .override || reason == .unknown,
+              let previous else { return }
+        let headphonePorts: Set<AVAudioSession.Port> = [.headphones, .bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .usbAudio]
+        let previousHeadphones = previous.outputs.filter { headphonePorts.contains($0.portType) }
+        guard !previousHeadphones.isEmpty else { return }
+        let currentUIDs = Set(AVAudioSession.sharedInstance().currentRoute.outputs.map(\.uid))
+        // The headphone device that was playing is gone from the route
+        // (bud removed / disconnected) and audio would fall back to the
+        // speaker: pause instead of blasting out loud.
+        if previousHeadphones.allSatisfy({ !currentUIDs.contains($0.uid) }) {
+            Diagnostics.shared.record(.info, "music", "pauses: headphone route gone")
+            pause()
+        }
     }
     #endif
 
