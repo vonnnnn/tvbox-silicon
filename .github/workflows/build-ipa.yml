@@ -65,7 +65,7 @@ jobs:
           Scripts/build-apple-libass.sh
           Scripts/build-apple-sherpa-onnx.sh
           Scripts/build-apple-mpv.sh
-          if [ "$AETHER" = "1" ]; then Scripts/build-apple-aether.sh; fi
+          if [ "$AETHER" = "1" ]; then bash Scripts/build-apple-aether.sh; fi
 
       - name: Package Apple Java runtime (ios)
         run: Scripts/package-apple-runtime.sh ios
