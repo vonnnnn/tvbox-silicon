@@ -36,11 +36,11 @@ struct MusicNowPlayingScreen: View {
             // The style picked in Music Settings › Player Style, upright; sideways, the standard layout's two columns.
             // Each look's ⋯ takes taps on its whole round button, not only on the three dots: a menu answers only where its
             // own label is, and the dots alone are some 17 by 4 points, so most taps on the button did nothing (#5124, #4969).
-            if MusicSkinAccess.shared.showing == .studio && !sideways {
+            if skin == .studio && !sideways {
                 MusicStudioPhone(menu: moreMenu(music) { Image(systemName: "ellipsis").font(.system(size: 15, weight: .bold)).frame(width: 36, height: 36).contentShape(.rect) },
                                  close: Self.coversScreen ? { music.presentsPlayer = false } : nil)
                     .presentationDragIndicator(.visible)
-            } else if MusicSkinAccess.shared.showing == .turntable {
+            } else if skin == .turntable {
                 // The close button always: swipes are disabled here (they turn the deck), so in a sheet
                 // (iPad, iPhone before iOS 26) without it there is no way out but Stop or switching style (#5124).
                 MusicTurntableNowPlaying(menu: moreMenu(music) { Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).frame(width: 40, height: 40).contentShape(.rect) },
@@ -49,12 +49,12 @@ struct MusicNowPlayingScreen: View {
                     // Swipes turn the deck and run the shelf: a swipe down mustn't close the player too. The chevron does.
                     .interactiveDismissDisabled()
                     .nowPlayingSheetGround { Color.black }
-            } else if [.sleeve, .vinyl, .minimal, .neon, .cassette, .ipod, .cyberpunk, .radio, .ink, .vaporwave, .pixel].contains(MusicSkinAccess.shared.showing) && !sideways {
-                MusicExtraSkinNowPlaying(skin: MusicSkinAccess.shared.showing,
+            } else if [.sleeve, .vinyl, .minimal, .neon, .cassette, .ipod, .cyberpunk, .radio, .ink, .vaporwave, .pixel].contains(skin) && !sideways {
+                MusicExtraSkinNowPlaying(skin: skin,
                                          menu: moreMenu(music) { Image(systemName: "ellipsis").font(.system(size: 15, weight: .bold)).frame(width: 36, height: 36).contentShape(.rect) },
                                          close: Self.coversScreen ? { music.presentsPlayer = false } : nil)
                     .presentationDragIndicator(.visible)
-            } else if MusicSkinAccess.shared.showing == .glass && !sideways {
+            } else if skin == .glass && !sideways {
                 MusicGlassPhone(menu: moreMenu(music) { Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).frame(width: 34, height: 34).contentShape(.rect) },
                                 close: Self.coversScreen ? { music.presentsPlayer = false } : nil)
                     .presentationDragIndicator(.visible)

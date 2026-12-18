@@ -1628,11 +1628,42 @@ struct MusicExtraSkinNowPlaying<Menu: View>: View {
         }
     }
 
+    /// Each extra style lays out differently, not just a new backdrop: left-aligned spare
+    /// styles, centred device styles, shouting mono styles.
+    private var leading: Bool { [.minimal, .ink, .cyberpunk, .pixel].contains(skin) }
+    private var shouting: Bool { [.neon, .cyberpunk, .pixel, .vaporwave].contains(skin) }
+    private var badge: String {
+        switch skin {
+        case .sleeve: "SLEEVE"
+        case .vinyl: "33⅓ RPM"
+        case .minimal: "MINIMAL"
+        case .neon: "NEON NIGHTS"
+        case .cassette: "SIDE A"
+        case .ipod: "iPod"
+        case .cyberpunk: "CYBER//PUNK"
+        case .radio: "FM 98.7"
+        case .ink: "水墨"
+        case .vaporwave: "V A P O R"
+        case .pixel: "PLAYER 1"
+        default: ""
+        }
+    }
+    private var coverTilt: Double {
+        switch skin {
+        case .neon: -2
+        case .cyberpunk: 1.5
+        case .vaporwave: -3
+        case .cassette: -1
+        default: 0
+        }
+    }
+    private var showsLyrics: Bool { ![.ipod, .radio, .cassette].contains(skin) }
+
     var body: some View {
         let music = store.music
         ZStack {
             background(music).ignoresSafeArea()
-            VStack(spacing: 18) {
+            VStack(alignment: leading ? .leading : .center, spacing: skin == .minimal ? 26 : 18) {
                 HStack {
                     if let close {
                         Button { close() } label: {
@@ -1644,28 +1675,61 @@ struct MusicExtraSkinNowPlaying<Menu: View>: View {
                     menu
                 }
                 .foregroundStyle(ink)
+                Text(badge)
+                    .font(.system(size: skin == .ink ? 20 : 12, weight: .black,
+                                  design: shouting ? .monospaced : (skin == .ink ? .serif : .default)))
+                    .tracking(shouting ? 3 : 1)
+                    .foregroundStyle(skin == .ink ? Color(red: 0.78, green: 0.16, blue: 0.12) : accent)
+                    .padding(.horizontal, 12).padding(.vertical, 5)
+                    .background(Capsule().fill(ink.opacity(skin == .minimal ? 0.06 : 0.14)))
+                    .overlay(Capsule().stroke(accent.opacity(0.7), lineWidth: 1))
                 cover(music)
-                VStack(spacing: 6) {
-                    Text(music.track?.title ?? "")
+                    .rotationEffect(.degrees(coverTilt))
+                    .frame(maxWidth: .infinity, alignment: leading ? .leading : .center)
+                VStack(alignment: leading ? .leading : .center, spacing: 6) {
+                    Text(shouting ? (music.track?.title ?? "").uppercased() : (music.track?.title ?? ""))
                         .font(titleFont)
-                        .foregroundStyle(ink).lineLimit(2).multilineTextAlignment(.center)
+                        .foregroundStyle(ink).lineLimit(2)
+                        .multilineTextAlignment(leading ? .leading : .center)
                     Text(music.track?.artistLine ?? "")
                         .font(artistFont)
                         .foregroundStyle(dim).lineLimit(1)
+                    if skin == .minimal || skin == .ink {
+                        Rectangle().fill(accent).frame(width: 44, height: 3)
+                    }
                 }
-                MusicScrubber()
-                HStack(spacing: 36) {
-                    Button { music.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 24)) }
-                        .buttonStyle(.plain).foregroundStyle(ink).accessibilityLabel(L10n.text("Previous"))
-                    MusicSkinPlayButton(diameter: 64, fill: accent, ink: playInk)
-                    Button { music.next() } label: { Image(systemName: "forward.fill").font(.system(size: 24)) }
-                        .buttonStyle(.plain).foregroundStyle(ink).disabled(!music.canAdvance)
-                        .accessibilityLabel(L10n.text("Next"))
+                .frame(maxWidth: .infinity, alignment: leading ? .leading : .center)
+                VStack(spacing: 14) {
+                    MusicScrubber()
+                    HStack(spacing: skin == .ipod ? 52 : 36) {
+                        Button { music.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 24)) }
+                            .buttonStyle(.plain).foregroundStyle(ink).accessibilityLabel(L10n.text("Previous"))
+                        MusicSkinPlayButton(diameter: skin == .minimal ? 56 : 64, fill: accent, ink: playInk)
+                        Button { music.next() } label: { Image(systemName: "forward.fill").font(.system(size: 24)) }
+                            .buttonStyle(.plain).foregroundStyle(ink).disabled(!music.canAdvance)
+                            .accessibilityLabel(L10n.text("Next"))
+                    }
                 }
-                MusicSkinLyrics(lines: 3, before: 1, size: 14, currentSize: 17, lit: ink, dim: dim)
-                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                .padding(.horizontal, [.neon, .cyberpunk, .pixel, .cassette, .radio].contains(skin) ? 18 : 0)
+                .padding(.vertical, [.neon, .cyberpunk, .pixel, .cassette, .radio].contains(skin) ? 14 : 0)
+                .background {
+                    if [.neon, .cyberpunk, .pixel].contains(skin) {
+                        RoundedRectangle(cornerRadius: skin == .pixel ? 0 : 16, style: .continuous)
+                            .stroke(accent, lineWidth: 2)
+                            .background(RoundedRectangle(cornerRadius: skin == .pixel ? 0 : 16, style: .continuous)
+                                .fill(Color.black.opacity(0.45)))
+                    } else if [.cassette, .radio].contains(skin) {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(ink.opacity(0.10))
+                    }
+                }
+                if showsLyrics {
+                    MusicSkinLyrics(lines: 3, before: 1, size: 14, currentSize: 17, lit: ink, dim: dim)
+                        .frame(minHeight: 0, maxHeight: .infinity, alignment: leading ? .topLeading : .top)
+                } else {
+                    Spacer(minLength: 0)
+                }
             }
-            .padding(.horizontal, 28).padding(.vertical, 16)
+            .padding(.horizontal, skin == .minimal ? 36 : 28).padding(.vertical, 16)
             .frame(maxWidth: 560)
         }
     }
@@ -1703,10 +1767,38 @@ struct MusicExtraSkinNowPlaying<Menu: View>: View {
                                                   Color(red: 1, green: 0.35, blue: 0.6)],
                                          startPoint: .top, endPoint: .bottom))
                     .frame(width: 280, height: 280).offset(y: -190).opacity(0.55)
+                VStack(spacing: 18) {
+                    Spacer()
+                    ForEach(0..<8) { _ in Rectangle().fill(Color(red: 0, green: 0.9, blue: 1).opacity(0.35)).frame(height: 2) }
+                }
+                .padding(.bottom, 30)
             }
-        case .pixel: Color(red: 0.02, green: 0.03, blue: 0.13)
+        case .pixel:
+            ZStack {
+                Color(red: 0.02, green: 0.03, blue: 0.13)
+                VStack(spacing: 26) {
+                    ForEach(0..<30) { _ in Rectangle().fill(Color.white.opacity(0.05)).frame(height: 2) }
+                }
+            }
         case .neon:
-            LinearGradient(colors: [.black, Color(red: 0.08, green: 0, blue: 0.16)], startPoint: .top, endPoint: .bottom)
+            ZStack {
+                LinearGradient(colors: [.black, Color(red: 0.08, green: 0, blue: 0.16)], startPoint: .top, endPoint: .bottom)
+                VStack(spacing: 44) {
+                    ForEach(0..<20) { _ in Rectangle().fill(Color(red: 0, green: 0.95, blue: 1).opacity(0.10)).frame(height: 1) }
+                }
+            }
+        case .cyberpunk:
+            ZStack {
+                Color(red: 0.05, green: 0.05, blue: 0.02)
+                VStack(spacing: 0) {
+                    ForEach(0..<14) { row in
+                        Rectangle().fill(row % 2 == 0 ? Color(red: 0.98, green: 0.85, blue: 0.1).opacity(0.10) : Color.clear)
+                            .frame(height: 64)
+                    }
+                }
+            }
+        case .vinyl:
+            RadialGradient(colors: [Color(white: 0.16), .black], center: .center, startRadius: 40, endRadius: 520)
         default: Color.black
         }
     }
@@ -1743,7 +1835,7 @@ struct MusicExtraSkinNowPlaying<Menu: View>: View {
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.55)))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.black.opacity(0.15)))
         case .minimal:
-            MusicArtwork(url: music.track?.artwork, size: 180, cornerRadius: 4)
+            MusicArtwork(url: music.track?.artwork, size: 150, cornerRadius: 2)
         case .neon:
             MusicArtwork(url: music.track?.artwork, size: 280, cornerRadius: 16)
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -1854,7 +1946,7 @@ struct MusicExtraSkinNowPlaying<Menu: View>: View {
                 }
             }
         default:
-            MusicArtwork(url: music.track?.artwork, size: 320, cornerRadius: 20)
+            MusicArtwork(url: music.track?.artwork, size: 340, cornerRadius: 24)
                 .shadow(color: .black.opacity(0.5), radius: 30, y: 16)
         }
     }
