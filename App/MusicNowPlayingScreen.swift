@@ -49,7 +49,7 @@ struct MusicNowPlayingScreen: View {
                     // Swipes turn the deck and run the shelf: a swipe down mustn't close the player too. The chevron does.
                     .interactiveDismissDisabled()
                     .nowPlayingSheetGround { Color.black }
-            } else if [.sleeve, .vinyl, .minimal, .neon, .cassette, .ipod, .cyberpunk, .radio, .ink, .vaporwave, .pixel].contains(skin) && !sideways {
+            } else if [.appleMusic, .spotify, .netease, .qqPoster, .qishui].contains(skin) && !sideways {
                 MusicExtraSkinNowPlaying(skin: skin,
                                          menu: moreMenu(music) { Image(systemName: "ellipsis").font(.system(size: 15, weight: .bold)).frame(width: 36, height: 36).contentShape(.rect) },
                                          close: Self.coversScreen ? { music.presentsPlayer = false } : nil)
@@ -839,12 +839,7 @@ private struct MusicNowPlayingWait: View {
     @ViewBuilder private var ground: some View {
         switch shown {
         case .studio: MusicStudioLook.ground
-        case .glass, .turntable, .sleeve, .vinyl, .neon, .cyberpunk, .vaporwave, .pixel: Color.black
-        case .minimal: Color.white
-        case .cassette: Color(red: 0.96, green: 0.92, blue: 0.84)
-        case .ipod: Color(white: 0.9)
-        case .ink: Color(red: 0.96, green: 0.94, blue: 0.89)
-        case .radio: Color(red: 0.28, green: 0.16, blue: 0.09)
+        case .glass, .turntable, .appleMusic, .spotify, .netease, .qqPoster, .qishui: Color.black
         case .standard:
             LinearGradient(colors: [tint.blend(with: .black, by: 0.2), tint.blend(with: .black, by: 0.62)], startPoint: .top, endPoint: .bottom)
         }
