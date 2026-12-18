@@ -1575,14 +1575,22 @@ struct MusicExtraSkinNowPlaying<Menu: View>: View {
 
     var body: some View {
         let music = store.music
-        Group {
-            switch skin {
-            case .spotify: spotify(music)
-            case .netease: netease(music)
-            case .qqPoster: qqPoster(music)
-            case .qishui: qishui(music)
-            default: appleMusic(music)
+        // Hard-capped to the safe area: a long lyric line or title otherwise reports its full
+        // single-line width as its ideal size, the column grows to the 560 cap, and the whole
+        // layout is centred wider than the phone — lyrics and title cut on the left, Qishui's
+        // action rail cut on the right. The backgrounds' ignoresSafeArea still bleed full-screen.
+        GeometryReader { geo in
+            Group {
+                switch skin {
+                case .spotify: spotify(music)
+                case .netease: netease(music)
+                case .qqPoster: qqPoster(music)
+                case .qishui: qishui(music)
+                default: appleMusic(music)
+                }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
         }
         .task(id: music.isPlaying) {
             guard music.isPlaying, skin == .netease else { return }
@@ -1641,9 +1649,14 @@ struct MusicExtraSkinNowPlaying<Menu: View>: View {
     }
 
     /// The cover cropped to fill the whole screen (MusicArtwork alone is square and letterboxes).
+    /// Sized from the space offered, never a fixed 900: a fixed square reports that as its ideal
+    /// size and helps widen the layout past the screen (see body).
     private func fullBleed(_ music: MusicPlaybackSession) -> some View {
-        MusicArtwork(url: music.track?.artwork, size: 900, cornerRadius: 0)
-            .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+        GeometryReader { geo in
+            MusicArtwork(url: music.track?.artwork, size: max(geo.size.width, geo.size.height), cornerRadius: 0)
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+        }
     }
 
     private func blurredBackdrop(_ music: MusicPlaybackSession, dim: Double) -> some View {
@@ -1667,10 +1680,11 @@ struct MusicExtraSkinNowPlaying<Menu: View>: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(music.track?.title ?? "").font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(.white).lineLimit(1)
+                        .foregroundStyle(.white).lineLimit(1).truncationMode(.tail)
                     Text(music.track?.artistLine ?? "").font(.system(size: 19))
-                        .foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                        .foregroundStyle(.white.opacity(0.65)).lineLimit(1).truncationMode(.tail)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 MusicScrubber()
                 transport(music, ink: .white, fill: .white, playInk: .black, diameter: 68, side: 34)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -1698,11 +1712,11 @@ struct MusicExtraSkinNowPlaying<Menu: View>: View {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(music.track?.title ?? "").font(.system(size: 24, weight: .heavy))
-                            .foregroundStyle(.white).lineLimit(1)
+                            .foregroundStyle(.white).lineLimit(1).truncationMode(.tail)
                         Text(music.track?.artistLine ?? "").font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(Color(white: 0.7)).lineLimit(1)
+                            .foregroundStyle(Color(white: 0.7)).lineLimit(1).truncationMode(.tail)
                     }
-                    Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 26)).foregroundStyle(green)
                 }
                 MusicScrubber()
@@ -1763,10 +1777,11 @@ struct MusicExtraSkinNowPlaying<Menu: View>: View {
                 .padding(.top, 18)
                 VStack(spacing: 5) {
                     Text(music.track?.title ?? "").font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(.white).lineLimit(1).multilineTextAlignment(.center)
+                        .foregroundStyle(.white).lineLimit(1).truncationMode(.tail).multilineTextAlignment(.center)
                     Text(music.track?.artistLine ?? "").font(.system(size: 15))
-                        .foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                        .foregroundStyle(.white.opacity(0.6)).lineLimit(1).truncationMode(.tail)
                 }
+                .frame(maxWidth: .infinity)
                 MusicSkinLyrics(lines: 2, before: 0, size: 14, currentSize: 16,
                                 lit: .white, dim: .white.opacity(0.4))
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -1796,13 +1811,15 @@ struct MusicExtraSkinNowPlaying<Menu: View>: View {
                 header(ink: .white)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(music.track?.title ?? "").font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white).lineLimit(1)
+                        .foregroundStyle(.white).lineLimit(1).truncationMode(.tail)
                     Text(music.track?.artistLine ?? "").font(.system(size: 15))
-                        .foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                        .foregroundStyle(.white.opacity(0.75)).lineLimit(1).truncationMode(.tail)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Spacer(minLength: 0)
                 MusicSkinLyrics(lines: 5, before: 2, size: 21, currentSize: 30,
                                 lit: .white, dim: .white.opacity(0.42))
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 MusicScrubber()
                 transport(music, ink: .white, fill: .white, playInk: .black, diameter: 58, side: 26)
                     .padding(.horizontal, 22).padding(.vertical, 10)
@@ -1827,18 +1844,24 @@ struct MusicExtraSkinNowPlaying<Menu: View>: View {
                 header(ink: .white)
                 Spacer(minLength: 0)
                 HStack(alignment: .bottom, spacing: 14) {
+                    // The left column takes only what the rail leaves: uncapped, a long lyric
+                    // line widened the row past the screen and pushed the rail off the right.
                     VStack(alignment: .leading, spacing: 10) {
                         MusicSkinLyrics(lines: 2, before: 0, size: 16, currentSize: 20,
                                         lit: .white, dim: .white.opacity(0.55))
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Text(music.track?.title ?? "").font(.system(size: 24, weight: .heavy))
-                            .foregroundStyle(.white).lineLimit(2)
+                            .foregroundStyle(.white).lineLimit(2).truncationMode(.tail)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         HStack(spacing: 8) {
                             MusicArtwork(url: music.track?.artwork, size: 26, cornerRadius: 13).clipShape(Circle())
                             Text(music.track?.artistLine ?? "").font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.9)).lineLimit(1)
+                                .foregroundStyle(.white.opacity(0.9)).lineLimit(1).truncationMode(.tail)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Fixed width and first claim on the row, so the whole rail stays on screen.
                     VStack(spacing: 20) {
                         MusicArtwork(url: music.track?.artwork, size: 48, cornerRadius: 24).clipShape(Circle())
                             .overlay(Circle().stroke(.white, lineWidth: 2))
@@ -1848,6 +1871,8 @@ struct MusicExtraSkinNowPlaying<Menu: View>: View {
                         Image(systemName: "music.note").font(.system(size: 24, weight: .semibold))
                             .foregroundStyle(.white).frame(width: 40, height: 40)
                     }
+                    .frame(width: 52)
+                    .layoutPriority(1)
                 }
                 MusicScrubber().padding(.top, 14)
                 HStack(spacing: 30) {
