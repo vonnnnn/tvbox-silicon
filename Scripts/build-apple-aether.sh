@@ -71,7 +71,10 @@ rm -rf "$OUTPUT.partial"; mkdir -p "$OUTPUT.partial" "$WORK"
 frameworks=()
 # Fork CI only ships an iPhone IPA, so only the iOS slice is built (upstream builds five platforms).
 # Resolve packages first, then break up the PerFrameBenchmark expression that Xcode 26.6's type
-# checker times out on (run 49859691967, PerFrameBenchmark.swift:407) in the checkout.
+# checker times out on (run 49859691967, PerFrameBenchmark.swift:407) in the checkout. The checkout
+# lives in the cached DerivedData (keyed by Package.swift alone), so a later run whose SIGNATURE
+# changed (e.g. AetherBridge.swift) finds it already patched: that is a skip, not an error. Only a
+# checkout matching neither the original nor the patched text means upstream really changed.
 (cd "$PACKAGE" && xcodebuild -resolvePackageDependencies -scheme AetherBridge \
   -derivedDataPath "$DERIVED" -onlyUsePackageVersionsFromResolvedFile > "$WORK/resolve.log" 2>&1) \
   || { tail -40 "$WORK/resolve.log"; exit 1; }
@@ -95,10 +98,13 @@ new = '''        var packet: [UInt8] = []
             packet.append(contentsOf: nal)
         }
         return packet'''
-if old not in text:
+if old in text:
+    path.write_text(text.replace(old, new, 1))
+    print("Patched PerFrameBenchmark.swift type-check timeout expression")
+elif new in text:
+    print("PerFrameBenchmark.swift already patched (cached checkout); skipping")
+else:
     sys.exit("PerFrameBenchmark patch target not found; upstream changed, re-check before building")
-path.write_text(text.replace(old, new, 1))
-print("Patched PerFrameBenchmark.swift type-check timeout expression")
 PYEOF
 for entry in 'iOS|iphoneos|'; do
   IFS='|' read -r platform sdk archs <<< "$entry"
