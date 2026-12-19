@@ -4017,6 +4017,7 @@
 "Variables" = "變數";
 "Popular on Yingxia" = "映匣熱播";
 "Most Commented on Yingxia" = "映匣熱評";
+"Notes on Yingxia" = "映匣推薦語";
 "This private script can't be opened by this version of Yingxia. Update the app and try again." = "目前版本的影匣無法開啟這個私有腳本。請更新 App 後再試一次。";
 "This private script is damaged, or was changed after it was encrypted." = "這個私有腳本已損毀，或在加密後被改動過。";
 /* Show Who Watched (#5976) */
@@ -4406,3 +4407,13 @@
 "Update Yingxia on the other device to pick what to send and to send sign-ins." = "在另一台裝置上更新映匣後，才能選擇要傳送的內容並傳送登入資訊。";
 "Added %lld sign-ins." = "已新增 %lld 個登入資訊。";
 "The sign-ins sent with this setup couldn't be read. Sign in again on this device." = "隨設定一起傳送的登入資訊無法讀取，請在這台裝置上重新登入。";
+
+/* Player: a picked engine can't take the playing video (#7689). */
+"This video stays with its current player engine. The choice applies to the next video it can play." = "這個影片繼續使用目前的播放核心。所選核心會用於下一個它能播放的影片。";
+
+/* Cloud Files: a saved file its folder no longer holds (#7767). */
+"%@ is no longer in its folder on the drive. It may have been moved, renamed or deleted." = "「%@」已不在網盤的原資料夾中，可能已被移動、重新命名或刪除。";
+"%@ is no longer in its folder on the drive. It may have been moved, renamed or deleted. You stopped at %@." = "「%@」已不在網盤的原資料夾中，可能已被移動、重新命名或刪除。上次看到 %@。";
+
+/* Recommend: the heading over the picture a recommendation shares. */
+"Card Preview" = "圖片預覽";

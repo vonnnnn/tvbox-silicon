@@ -374,7 +374,7 @@ struct MobilePlayerView: View {
                 // The drive gave its transcoded copy, not the file: said once, as it starts. Not over the info panel,
                 // which has the same line.
                 DriveCopyNotice(session: session, top: inline ? 8 : topRowHeight + 12)
-                    .animation(.smooth(duration: 0.25), value: session.driveCopyNotice)
+                    .animation(.smooth(duration: 0.25), value: session.playerNotice)
             }
             // The network speed line (#2261): the top corner across from the info panel, under the top row while the
             // controls show, and up in the corner while they don't, so it stays while the picture plays.
@@ -431,7 +431,10 @@ struct MobilePlayerView: View {
             if let mpv = session.mpv { clock.attach(mpv) } else { clock.attach(session.player) }
         }
         .onAppear {
-            clock.attach(session.player)
+            // Whichever engine is already playing: `onChange` above only fires when the engine changes, so a
+            // screen shown again over an mpv/AetherEngine session (back from Picture in Picture, say) attached
+            // the seek bar to the empty AVPlayer and it sat at 0 until the next episode.
+            if let mpv = session.mpv { clock.attach(mpv) } else { clock.attach(session.player) }
             nowPlaying.start(session)
             nowPlaying.update(title: channel.name, session: session)
             tvBrowser.start()
@@ -446,7 +449,14 @@ struct MobilePlayerView: View {
         .onDisappear {
             cancelPendingTap()
             clock.detach(); nowPlaying.stop(); tvBrowser.stop(); CastController.shared.detach()
+            // After the cast detach above, which restores the idle timer it saved (#7481).
+            UIApplication.shared.isIdleTimerDisabled = false
             if let brightnessBefore { screen?.brightness = brightnessBefore }
+        }
+        // The picture plays in a layer of our own, so nothing holds auto-lock off while it plays
+        // (#7481): hold it while playing or loading, let it go on pause or failure.
+        .onChange(of: !session.paused && session.error == nil, initial: true) { _, playing in
+            UIApplication.shared.isIdleTimerDisabled = playing
         }
         // Played here again (the Lock Screen, say): the other device no longer has it to itself.
         .onChange(of: session.paused) { _, paused in
@@ -1287,39 +1297,46 @@ struct MobilePlayerView: View {
             // Back: computed from the known 44pt button width rather than `ViewThatFits`, which evaluated three copies
             // of `toolbar` (including `AVRoutePickerView`, `Menu`, and glass effects) inside a custom `Layout` and
             // froze the main thread when entering full screen on iOS 27 (#5636, #5787, #5857).
-            screenButtons(upright ? uprightShortcuts : .both)
+            screenButtons(upright ? uprightButtons : .all)
         }
         .simultaneousGesture(TapGesture().onEnded { keepChrome() })
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topRowHeight = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { topRowBottom = $0 }
     }
 
-    /// Which picture shortcuts fit beside Back in upright full screen without overflowing the top row.
-    private var uprightShortcuts: PictureShortcuts {
+    /// Which of the optional buttons an upright full screen has room for. The picture shortcuts stay only while the row
+    /// fits beside Back. A live room has the most buttons: where even a row of their own is too short, Quality and then
+    /// Favorite go to the options menu, or the first button was cut off at the screen's edge (#7266).
+    private var uprightButtons: OptionalButtons {
         let rowWidth = pictureArea.width > 0 ? pictureArea.width - 32 : 358
         // Back button (44pt) + bar spacing (12pt) + capsule padding (~8pt).
-        let maxButtons = max(1, Int((rowWidth - 64) / 44))
-        var base = 1 // optionsMenu
-        if showsAirPlayButton || !tvBrowser.receivers.isEmpty || !CastController.shared.devices.isEmpty { base += 1 }
-        if session.isLive { base += 1 }
-        if pip.supported && allowsPictureInPicture { base += 1 }
-        if showsDanmakuButton { base += 1 }
-        if showsSubtitlesButton { base += 1 }
+        let besideBack = max(1, Int((rowWidth - 64) / 44)), ownRow = max(1, Int(rowWidth / 44))
+        var count = 1 // optionsMenu
+        if showsAirPlayButton || !tvBrowser.receivers.isEmpty || !CastController.shared.devices.isEmpty { count += 1 }
+        if session.isLive { count += 1 }
+        if showsFavorite { count += 1 }
+        if pip.supported && allowsPictureInPicture { count += 1 }
+        if showsDanmakuButton { count += 1 }
+        if showsSubtitlesButton { count += 1 }
         if !inline && showsRotateButton && PlayerOrientation.available
-            && (horizontalSizeClass == .compact || verticalSizeClass == .compact) { base += 1 }
-        if session.isLive && (menuFreeze?.qualities ?? (session.qualities.count > 1)) { base += 1 }
-        let sizeExtra = showsPictureSizeButton ? 1 : 0
-        let aspectExtra = showsPictureAspectButton ? 1 : 0
-        if base + sizeExtra + aspectExtra <= maxButtons { return .both }
-        if base + sizeExtra <= maxButtons { return .size }
-        return .none
+            && (horizontalSizeClass == .compact || verticalSizeClass == .compact) { count += 1 }
+        if showsQuality { count += 1 }
+        var buttons = OptionalButtons.all
+        let pictures = (showsPictureSizeButton ? 1 : 0, showsPictureAspectButton ? 1 : 0)
+        buttons.pictureAspect = count + pictures.0 + pictures.1 <= besideBack
+        buttons.pictureSize = count + pictures.0 <= besideBack
+        if count > ownRow, showsQuality { buttons.quality = false; count -= 1 }
+        if count > ownRow, showsFavorite { buttons.favorite = false }
+        return buttons
     }
+    private var showsFavorite: Bool { session.isLive && showsFavoriteButton }
+    private var showsQuality: Bool { session.isLive && (menuFreeze?.qualities ?? (session.qualities.count > 1)) }
 
-    /// The full-screen buttons in their capsule, with these picture shortcuts among them.
-    private func screenButtons(_ shortcuts: PictureShortcuts) -> some View {
+    /// The full-screen buttons in their capsule, with these optional ones among them.
+    private func screenButtons(_ optional: OptionalButtons) -> some View {
         HStack(spacing: 0) {
             if statusBadge { PlayerStatusBadge() }
-            toolbar(shortcuts); optionsMenu
+            toolbar(optional); optionsMenu
         }
         .chromeGroup()
     }
@@ -1345,14 +1362,18 @@ struct MobilePlayerView: View {
         .padding(.bottom, 2)
     }
 
-    /// The one-tap Picture Size button and the Picture Aspect Ratio menu among the full-screen buttons.
-    private enum PictureShortcuts { case none, size, both }
+    /// The buttons that give way when an upright row is full: the one-tap Picture Size, the Picture Aspect Ratio menu,
+    /// and a live room's Favorite and Quality. All of them are in the options menu then.
+    private struct OptionalButtons {
+        var pictureSize = true, pictureAspect = true, favorite = true, quality = true
+        static let all = OptionalButtons()
+    }
 
     /// The buttons share one glass capsule with the options menu (`chromeGroup`), so none has glass of its own.
     ///
     /// Boxed, with its larger groups boxed inside: as one type, the row's buttons made a generic type deep enough that a
     /// Debug build on an iPhone ran out of its 1 MB main-thread stack building it, and playing anything crashed.
-    private func toolbar(_ shortcuts: PictureShortcuts = .both) -> AnyView {
+    private func toolbar(_ optional: OptionalButtons = .all) -> AnyView {
         AnyView(HStack(spacing: 0) {
             // With Yingxia found on an Apple TV or Mac, one menu holds those and AirPlay. Hiding the AirPlay button
             // (#3358) leaves that menu: it is how a video reaches those devices.
@@ -1384,7 +1405,7 @@ struct MobilePlayerView: View {
             }
             // A live channel can be kept from the picture itself (#6587): the heart was only in the channel list, a
             // screen away from what is being watched, and a viewer who finds a channel worth keeping is watching it.
-            if session.isLive && showsFavoriteButton {
+            if showsFavorite, optional.favorite {
                 Button { store.toggleFavorite(channel) } label: {
                     Image(systemName: store.isFavorite(channel) ? "heart.fill" : "heart")
                         .font(.playerGlyph).frame(width: 24, height: 24)
@@ -1406,8 +1427,8 @@ struct MobilePlayerView: View {
             // Keep the shortcuts on full-screen players, upright included: a portrait short left in Fill is
             // cropped, and the one-tap switch back to Fit was only reachable after turning the phone sideways.
             // Both menus stay available in Options too. Upright they give way when the row is full (`screenTopRow`).
-            if !inline, shortcuts != .none { AnyView(Group {
-                if showsPictureSizeButton {
+            if !inline { AnyView(Group {
+                if showsPictureSizeButton, optional.pictureSize {
                     Button { videoFill = videoFill.nextSize } label: {
                         Image(systemName: videoFill.symbol).font(.playerGlyph).frame(width: 24, height: 24)
                     }
@@ -1416,7 +1437,7 @@ struct MobilePlayerView: View {
                     .accessibilityValue(videoFill.title)
                     .accessibilityIdentifier("player.videoFillButton")
                 }
-                if shortcuts == .both && showsPictureAspectButton {
+                if showsPictureAspectButton, optional.pictureAspect {
                     Menu {
                         pictureAspectPicker
                     } label: {
@@ -1473,7 +1494,7 @@ struct MobilePlayerView: View {
             // them often — a menu dug out of the options each time wears thin (#3269). One button beside the rest,
             // the way a TV player already has one (`PlayerView`). A video's qualities stay in the options menu,
             // where they change once and stay.
-            if session.isLive, menuFreeze?.qualities ?? (session.qualities.count > 1) { AnyView(Group {
+            if showsQuality, optional.quality { AnyView(Group {
                 Menu {
                     QualityPicker(session: session)
                 } label: {
@@ -1520,6 +1541,13 @@ struct MobilePlayerView: View {
             // Change Source (Search's results) did not.
             if !inline { Section { CatalogPlaybackItems(channel: channel, session: session); PlayerFavoriteButton(channel: channel); PlayerChangeSourceButton(channel: channel) { showsSources = true } } }
             else { Section { PlayerChangeSourceButton(channel: channel) { showsSources = true } } }
+            // A live channel's heart when an upright phone has no room for its button.
+            if !inline, upright, showsFavorite, !uprightButtons.favorite {
+                let on = store.isFavorite(channel)
+                Button { store.toggleFavorite(channel) } label: { Label(L10n.text(on ? "Unlike" : "Like"), menuIcon: on ? "heart.slash" : "heart") }
+                    .accessibilityLabel(L10n.text(on ? "Remove %@ from favorites" : "Add %@ to favorites", channel.name))
+                    .accessibilityIdentifier("player.favoriteOption")
+            }
             // The source's qualities too (原画, 代理…, #2371): the one playing under the title, so it is seen at a glance.
             if menuFreeze?.qualities ?? PlayerQualityItems.offered(channel, session) {
                 Menu {
@@ -1703,7 +1731,9 @@ struct MobilePlayerView: View {
         // speed in use sat a dozen rows down, where it took a swipe to find (#5174).
         let speeds = PlaybackSpeed.menuSpeeds()
         let offered = speeds.contains(speed) ? [speed] + speeds.filter { $0 != speed } : speeds
-        let picker = Picker(L10n.text("Playback Speed"), selection: Binding(get: { speed }, set: { session.setSpeed($0) })) {
+        // Picking a speed ends a kept hold speed: left in place, it came back over the picked speed
+        // at the next pause/play or episode.
+        let picker = Picker(L10n.text("Playback Speed"), selection: Binding(get: { speed }, set: { endBoost(); session.setSpeed($0) })) {
             ForEach(offered, id: \.self) { Text(Self.speedLabel($0)).tag($0) }
         }
         .pickerStyle(.inline)
@@ -1931,7 +1961,7 @@ private struct PlayerDanmakuLayer: View {
     var body: some View {
         let comments = session.danmaku
         if !comments.isEmpty {
-            DanmakuOverlay(player: session.player, comments: comments, opacity: session.danmakuOpacity, revision: session.danmakuRevision)
+            DanmakuOverlay(player: session.player, comments: comments, opacity: session.danmakuOpacity, revision: session.danmakuRevision, engine: session.mpv)
         }
     }
 }
@@ -2303,7 +2333,8 @@ struct SeekBar<Accessory: View>: View {
         .accessibilityValue(Self.format(value))
         .accessibilityIdentifier("player.seek")
         .accessibilityAdjustableAction { direction in
-            clock.seek(to: min(max(0, value + (direction == .increment ? 10 : -10)), duration), tolerance: SeekTolerance.skip(10))
+            let step = SkipInterval.current()
+            clock.seek(to: min(max(0, value + (direction == .increment ? step : -step)), duration), tolerance: SeekTolerance.skip(step))
             sought()
         }
     }
@@ -3037,8 +3068,9 @@ private let powerSourcesChanged = Notification.Name("PlayerBattery.powerSourcesC
         guard let controller else { return false }
         if controller.isPictureInPictureActive { return true }
         if possible { return true }
-        guard let feed = feed as? OverlayPictureInPictureFeed, feed.session?.player.currentItem != nil else { return false }
-        return true
+        // Any feed, not just the overlays': mpv's and AetherEngine's layers may also have no frame the window can
+        // open on until a start is asked for, and a disabled button gives the viewer nothing to try (#7278, #7402).
+        return feed != nil
     }
     /// The view of the layer the window shows, kept for a player screen opened again while it floats.
     private(set) var layerView: PlayerLayerUIView? {
@@ -3069,6 +3101,8 @@ private let powerSourcesChanged = Notification.Name("PlayerBattery.powerSourcesC
     @ObservationIgnored private var lastFailure: (detail: String, at: Date)?
     /// The feed was started as the app was about to leave, for a window that may open on its own (`leaving`).
     @ObservationIgnored private var primed = false
+    /// A manual start is waiting for the feed's first frame: another tap doesn't start a second wait over it.
+    @ObservationIgnored private var starting = false
     /// Settings › Playback › Picture in Picture: off, leaving the app doesn't start it.
     @ObservationIgnored var startsWhenLeaving = PictureInPicturePreference.startsWhenLeaving() {
         didSet {
@@ -3231,22 +3265,27 @@ private let powerSourcesChanged = Notification.Name("PlayerBattery.powerSourcesC
             controller.stopPictureInPicture()
             return
         }
+        guard !starting else { return }
         state.beginManualStart()
         guard let feed else {
             // The player's layer already carries AVKit's picture: no frame to prime.
             controller.startPictureInPicture()
             return
         }
+        starting = true
         // Frames with the subtitles and danmaku drawn in are on their way before the window asks for its first.
         feed.willStart()
         // A window can't open on a source with no picture yet: AVKit refuses at once (PGPegasusErrorDomain -1003,
         // #7127). The overlay feed draws its first frame after `willStart`, and the controller flips
         // `isPictureInPicturePossible` once that frame is in the layer. Wait for both, or the tap dies (#7338, #7368).
         Task { [weak self] in
-            for _ in 0..<20 where !feed.hasPicture || !controller.isPictureInPicturePossible {
+            // Up to three seconds: a fresh title's first frame can take longer than the old 500 ms, and the tap
+            // then died with nothing shown; tapping again a few times eventually worked (#7384).
+            for _ in 0..<120 where !feed.hasPicture || !controller.isPictureInPicturePossible {
                 try? await Task.sleep(for: .milliseconds(25))
             }
             guard let self else { return }
+            self.starting = false
             guard self.feed === feed else {
                 // The source changed while waiting: this feed is no longer used, give its priming back.
                 feed.didStop()
@@ -3255,6 +3294,7 @@ private let powerSourcesChanged = Notification.Name("PlayerBattery.powerSourcesC
             guard !controller.isPictureInPictureActive else { return }
             guard feed.hasPicture, controller.isPictureInPicturePossible else {
                 // Nothing opened: undo the priming so a later start doesn't keep its background policy or queue.
+                Diagnostics.shared.record(.warning, "player", "Picture in Picture not started: no picture after 3 s")
                 feed.didStop()
                 self.state.didFailToStart()
                 return
@@ -3791,10 +3831,10 @@ private final class AVKitParts: @unchecked Sendable {
         on(commands.playCommand) { session, _ in if session.paused { session.togglePlayback() } }
         on(commands.pauseCommand) { session, _ in session.pausePlayback() }
         on(commands.togglePlayPauseCommand) { session, _ in session.togglePlayback() }
-        commands.skipForwardCommand.preferredIntervals = [10]
-        commands.skipBackwardCommand.preferredIntervals = [10]
-        on(commands.skipForwardCommand) { session, _ in session.skip(10) }
-        on(commands.skipBackwardCommand) { session, _ in session.skip(-10) }
+        commands.skipForwardCommand.preferredIntervals = [NSNumber(value: SkipInterval.current())]
+        commands.skipBackwardCommand.preferredIntervals = [NSNumber(value: SkipInterval.current())]
+        on(commands.skipForwardCommand) { session, _ in session.skip(SkipInterval.current()) }
+        on(commands.skipBackwardCommand) { session, _ in session.skip(-SkipInterval.current()) }
         on(commands.changePlaybackPositionCommand) { session, event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return }
             session.seekPlayback(to: event.positionTime)
@@ -3835,16 +3875,23 @@ private final class AVKitParts: @unchecked Sendable {
         for command in [commands.skipForwardCommand, commands.skipBackwardCommand, commands.changePlaybackPositionCommand] {
             command.isEnabled = seekable
         }
+        // The interval the Lock Screen and headphones show follows Settings, changed or not since start.
+        commands.skipForwardCommand.preferredIntervals = [NSNumber(value: SkipInterval.current())]
+        commands.skipBackwardCommand.preferredIntervals = [NSNumber(value: SkipInterval.current())]
+        // Whichever engine plays: while mpv/AetherEngine has the file, AVPlayer's item is cleared, so its clock
+        // read 0:00 with no length on the Lock Screen and its default rate never followed the chosen speed.
+        let rate = session.mpv == nil ? player.defaultRate : session.chosenSpeed
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: self.title,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
             MPNowPlayingInfoPropertyIsLiveStream: session.isLive,
-            MPNowPlayingInfoPropertyPlaybackRate: session.paused ? 0.0 : Double(session.boost ?? player.defaultRate),
-            MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(player.defaultRate),
+            MPNowPlayingInfoPropertyPlaybackRate: session.paused ? 0.0 : Double(session.boost ?? rate),
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(rate),
         ]
-        let elapsed = player.currentTime().seconds
+        let elapsed = session.currentSeconds
         if elapsed.isFinite { info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed }
-        if seekable, let duration = player.currentItem?.duration.seconds, duration.isFinite {
+        let duration = session.duration > 0 ? session.duration : player.currentItem?.duration.seconds
+        if seekable, let duration, duration.isFinite {
             info[MPMediaItemPropertyPlaybackDuration] = duration
         }
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
