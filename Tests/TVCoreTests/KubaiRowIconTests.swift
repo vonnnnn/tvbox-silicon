@@ -13,7 +13,8 @@ private let root = URL(filePath: #filePath).deletingLastPathComponent().deleting
 
 /// The helpers that lead a row with `SettingsIcon(symbol:tint:)`.
 private let rowHelpers = ["FormLabel", "FormLink", "FormActionLabel", "SettingsRow", "SettingsLinkRow", "SettingsActionRow",
-                          "SettingsWebRow", "SettingsIcon", "SourceVariableRowLabel", "BackupActionLabel", "AddSheetRow"]
+                          "SettingsWebRow", "SettingsIcon", "SourceVariableRowLabel", "BackupActionLabel", "AddSheetRow",
+                          "PlayerPanelRow", "PlayerPanelTile", "panelRow"]
 /// Row symbols that stay SF on purpose: the Show All / Show Less disclosure on Account's contributed code is a control.
 private let rowKeepsSF: Set<String> = ["chevron.down", "chevron.up"]
 /// Symbols that rows get from a switch rather than a literal at the call: (file, the declaration that starts the switch).
@@ -24,6 +25,7 @@ private let symbolSwitches = [
     ("App/PlaybackTagStyleView.swift", "static func symbol(_ kind:"), // Player info tag rows
     ("App/ColorThemes.swift", "var symbol: String {"),               // Custom colour theme rows
     ("App/BackupViews.swift", "static func symbol(_ part: BackupPart)"), // Copy from iPhone or iPad's parts to send
+    ("App/MusicLibraryGroup.swift", "var symbol: String {"),        // Music › My Library chips and tiles
 ]
 
 private func source(_ path: String) throws -> String {
