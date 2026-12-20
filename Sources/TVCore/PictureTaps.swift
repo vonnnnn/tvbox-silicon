@@ -159,7 +159,8 @@ public enum PlayerButtons {
     public static let subtitlesKey = "player.button.subtitles"
     public static let rotateKey = "player.button.rotate"
     public static let saveFrameKey = "player.button.saveFrame"
-    /// The heart on a live channel's picture, which keeps the channel (#6587). On unless turned off (#6916).
+    /// The heart on a live channel's picture, which keeps the channel (#6587). Off unless turned on (12-18): Picture
+    /// Size, Picture Aspect Ratio and this are pinned buttons now, which the player panel has as tiles anyway.
     public static let favoriteKey = "player.button.favorite"
 }
 
@@ -221,6 +222,8 @@ public enum PlayerControlsHideDelay {
 /// The video's tags over the seek bar in full screen (HW, H265, 4K…): shown unless turned off (#1534).
 public enum PlaybackTags {
     public static let key = "player.showsTags"
+    /// The tags stay in the corner while the controls are hidden, as the time and battery can (#6850). Off by default.
+    public static let alwaysKey = "player.tagsAlways"
 }
 
 /// The battery in the player's status as a number instead of the gauge (#1743). iOS tells apps the level in steps of
