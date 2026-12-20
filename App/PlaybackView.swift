@@ -848,6 +848,9 @@ import CoreAudio
             if mpv.paused { reactivateAudioSession() }
             mpv.toggle()
             paused = mpv.paused
+            #if os(macOS)
+            displayAwake.hold(!paused)
+            #endif
             return
         }
         if player.timeControlStatus == .paused {
@@ -1836,6 +1839,13 @@ import CoreAudio
         boost = throttle.map { Float($0.rate) }
         boostWanted = boost.flatMap { rate in boostAsked.flatMap { $0 > rate ? $0 : nil } }
         boostAtLimit = boostWanted != nil && throttle?.limited == false
+        // mpv and AetherEngine play in AVPlayer's place, whose rate stays 0, so a hold never sped them up (#7887): the
+        // hold's speed is theirs, and the chosen speed again once it ends.
+        if let mpv {
+            let rate = boost ?? chosenSpeed
+            if mpv.speed != rate { mpv.setSpeed(rate) }
+            return
+        }
         guard player.rate != 0 else { return }
         let rate = boost ?? player.defaultRate
         // With video buffered ahead, straight on at the new speed (#1457): a plain `rate` lets AVPlayer first wait
@@ -1877,7 +1887,11 @@ import CoreAudio
         openingBuffer = false
         item?.preferredForwardBufferDuration = 0
     }
-    private func clearBoost() { throttle = nil; boostAsked = nil; boost = nil; boostWanted = nil; boostAtLimit = false }
+    private func clearBoost() {
+        throttle = nil; boostAsked = nil; boost = nil; boostWanted = nil; boostAtLimit = false
+        // mpv and AetherEngine keep the hold's speed until told otherwise (`applyBoost`).
+        if let mpv, mpv.speed != chosenSpeed { mpv.setSpeed(chosenSpeed) }
+    }
     /// Once a second while a hold plays faster than normal: slower before the buffered video runs out, and faster
     /// again while the download keeps up.
     private func throttleBoost(_ item: AVPlayerItem) {
@@ -2369,6 +2383,8 @@ import CoreAudio
     private var observation: NSKeyValueObservation?
     private var tracksObservation: NSKeyValueObservation?
     @ObservationIgnored private var observedAudioTracks: [CMPersistentTrackID] = []
+    /// The legible options the late subtitle restore last ran for, per generation (#7713).
+    @ObservationIgnored private var lateSubtitleRestore: (generation: UUID, options: [String])?
     private var failureObserver: NSObjectProtocol?
     private var preparation: Task<Void, Never>?
     /// The local HLS proxy the stream plays through, including ad filtering and recovery.
@@ -3271,6 +3287,23 @@ import CoreAudio
         if force || !audioChoices.isEmpty, UngroupedAudio.playOne(item, keeping: audioChoice, avoiding: ungroupedUnplayable) {
             Diagnostics.shared.record(.info, "player", "ungrouped audio tracks; playing one")
         }
+        // Subtitle tracks can arrive after the audio ones (#7713): restore the remembered pick whenever the
+        // legible options change, not only when the audio ids do — the gate below returns first otherwise.
+        if !force, item.status == .readyToPlay {
+            Task { [weak self] in
+                guard let self, self.item === item else { return }
+                await self.mediaTracks.load(item)
+                guard self.generation == activeGeneration, self.item === item, !self.externalSubtitles.manuallyChoseFile else { return }
+                let options = self.mediaTracks.legible?.options.map(\.displayName) ?? []
+                guard self.lateSubtitleRestore?.generation != activeGeneration
+                        || self.lateSubtitleRestore?.options != options else { return }
+                self.lateSubtitleRestore = (activeGeneration, options)
+                if self.restoreSubtitleChoice(item, tracks: self.mediaTracks.legible, scope: self.subtitleScope, source: self.trackSource) {
+                    self.externalSubtitles.nativeChosen()
+                }
+                self.restoreSecondarySubtitleChoice(scope: self.subtitleScope)
+            }
+        }
         let ids = UngroupedAudio.trackIDs(item)
         guard force || ids != observedAudioTracks else { return }
         observedAudioTracks = ids
@@ -3288,17 +3321,6 @@ import CoreAudio
                 Diagnostics.shared.record(.info, "player", "audio track that decodes chosen")
             }
             self.audioChoice = choices.isEmpty ? nil : UngroupedAudio.playing(item)
-        }
-        if !force, item.status == .readyToPlay {
-            Task { [weak self] in
-                guard let self, self.item === item else { return }
-                await self.mediaTracks.load(item)
-                guard self.generation == activeGeneration, self.item === item, !self.externalSubtitles.manuallyChoseFile else { return }
-                if self.restoreSubtitleChoice(item, tracks: self.mediaTracks.legible, scope: self.subtitleScope, source: self.trackSource) {
-                    self.externalSubtitles.nativeChosen()
-                }
-                self.restoreSecondarySubtitleChoice(scope: self.subtitleScope)
-            }
         }
     }
 
@@ -4306,7 +4328,7 @@ extension PlaybackSession {
                     // Some replay providers name a continuous transport stream .m3u8. AVPlayer may sit on its
                     // sound for 30 seconds without reporting the range error, so adapt the detected bytes now.
                     do {
-                        let stream = try await TSLive.open(address, headers: channel.headers)
+                        let stream = try await TSLive.open(address, headers: channel.headers, renew: liveRenewal(for: channel))
                         if Task.isCancelled { Remux.stop(stream); throw CancellationError() }
                         // Some devices reject the explicit HLG variant before requesting any media. Replay
                         // streams are opened afresh on every seek, so start with the compatible master while
@@ -5303,6 +5325,11 @@ extension PlaybackSession {
         // A reopen that must stay paused (an engine switch or a reconnect while paused) pauses the
         // engine it just started; a fresh start consumes nothing and plays.
         if recoveryPause.consumeStayPaused() { playback.pause(); paused = true } else { paused = false }
+        #if os(macOS)
+        // The engine plays with `player` empty, so its timeControlStatus observer — the only other
+        // hold on the display — never fires for it, and the Mac could sleep mid-film (#8038).
+        displayAwake.hold(!paused)
+        #endif
         buffering = true
         playback.onTracks = { [weak self, weak playback] in
             guard let self, let playback, self.mpv === playback, self.generation == active else { return }
@@ -5395,6 +5422,9 @@ extension PlaybackSession {
                     // A file: the seek bar shows once its length is known.
                     if mpv.duration > 0, !self.hasTimeline { self.hasTimeline = true }
                     self.paused = mpv.paused
+                    #if os(macOS)
+                    self.displayAwake.hold(!mpv.paused)
+                    #endif
                 }
                 if tick % 20 == 0 { self.saveHistory() }
                 tick += 1
@@ -5427,7 +5457,12 @@ extension PlaybackSession {
     var currentSeconds: Double { mpv?.position ?? player.currentTime().seconds }
 
     func pausePlayback() {
-        if let mpv { mpv.pause(); paused = true } else { player.pause() }
+        if let mpv {
+            mpv.pause(); paused = true
+            #if os(macOS)
+            displayAwake.hold(false)
+            #endif
+        } else { player.pause() }
     }
 
     /// A seek in whichever engine plays, landing up to `tolerance` seconds either side (exact at 0).

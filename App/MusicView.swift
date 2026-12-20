@@ -502,6 +502,7 @@ private struct MusicHome: View {
         let own = MusicOwnModel.shared
         let empty = library.history.isEmpty && resumable == nil && !downloads && browse.sections.isEmpty && !browse.loading && !browse.incomplete
             && store.playlists.playlists.isEmpty
+            && store.favorites.musicTracks.isEmpty && store.favorites.musicCollections.isEmpty && store.favorites.musicArtists.isEmpty
             && own.servers.isEmpty && !own.showsLocal
         #if os(tvOS)
         // Apple TV has no toolbar button for Music Settings (where music sources are added), so the page offers it
@@ -523,19 +524,39 @@ private struct MusicHome: View {
         if let point = resumable, let track = point.queue.current {
             MusicContinueCard(point: point, track: track).padding(.bottom, 20)
         }
+        let playlists = store.playlists.playlists.count
+        #if os(tvOS)
         let liked = store.favorites.musicTracks.count
-        if liked > 0 { MusicLikedLink(count: liked).padding(.bottom, 20) }
         let likedCollections = store.favorites.musicCollections.count
-        if likedCollections > 0 { MusicLikedCollectionsLink(count: likedCollections).padding(.bottom, 20) }
         let likedArtists = store.favorites.musicArtists.count
+        if liked > 0 { MusicLikedLink(count: liked).padding(.bottom, 20) }
+        if likedCollections > 0 { MusicLikedCollectionsLink(count: likedCollections).padding(.bottom, 20) }
         if likedArtists > 0 { MusicLikedArtistsLink(count: likedArtists).padding(.bottom, 20) }
         // Always, even with none yet: this row is the way to make the first playlist, and hiding it at zero
         // left only a song's menu to find that out from (#7711). The page it opens offers New Playlist and
         // Import over its empty state.
-        MusicPlaylistsLink(count: store.playlists.playlists.count).padding(.bottom, 20)
+        MusicPlaylistsLink(count: playlists).padding(.bottom, 20)
+        // Always too: the way to find and subscribe to the first show (#7406).
+        MusicPodcastsLink().padding(.bottom, 20)
+        // Always, as My Playlists is: MVs otherwise hide in a song's menu, and a catalog's shelves give no sign
+        // they exist. The page it opens lists liked and recently played songs, one tap from each MV; the shelf
+        // under it shows the newest MVs a music source lists, and nothing when none does.
+        MusicVideosLink().padding(.bottom, 20)
+        MusicVideoShelf().padding(.bottom, 20)
         if downloads { MusicDownloadsLink().padding(.bottom, 20) }
         // The listener's own servers and folders, once set up in Music Settings (#4817, #4860).
         MusicOwnLinks()
+        #else
+        // The library rows fold into one heading over a line of chips (#7951), so the page opens on music rather than a
+        // stack of rows. Podcasts and Music Videos sit inside, beside the playlists.
+        MusicLibraryGroup(items: MusicLibraryItem.current(store), startsOpen: playlists == 0)
+        #endif
+        // What the most people on Yingxia played this week (#7893), whatever source the shelves below come from.
+        MusicHotShelves()
+        #if !os(tvOS)
+        // The newest MVs a music source lists (#7952), with the shelves; Music Videos itself is in My Library.
+        MusicVideoShelf().padding(.bottom, MusicBrowseMetrics.sectionSpacing)
+        #endif
         // The source the shelves come from, switched as Watch Now's is.
         MusicHomeSourceBar(source: source, model: browse)
             #if os(tvOS)
@@ -780,6 +801,7 @@ struct MusicTrackRow: View {
         MusicArtistMenu(track: track)
         MusicAlbumMenu(track: track)
         MusicVideoMenuItem(track: track)
+        MusicSongFindMenuItems(track: track)
         Divider()
         MusicDownloadMenuItems(tracks: [track])
         if let export {
@@ -1619,23 +1641,28 @@ struct MusicCollectionView: View {
             }
             MusicHeaderButtonRow { playTitled, shuffleTitled in
                 HStack(spacing: 10) {
-                    Button { store.music.play(MusicQueue(tracks: tracks, collection: collection)) } label: {
-                        Label(L10n.text("Play"), systemImage: "play.fill")
+                    Group {
+                        Button { store.music.play(MusicQueue(tracks: tracks, collection: collection)) } label: {
+                            Label(L10n.text("Play"), systemImage: "play.fill")
+                        }
+                        .labelStyle(TitledLabelStyle(titled: playTitled))
+                        .controlButton(prominent: true)
+                        Button { store.music.play(MusicQueue.shuffled(tracks, collection: collection)) } label: {
+                            Label(L10n.text("Shuffle"), systemImage: "shuffle")
+                        }
+                        .labelStyle(TitledLabelStyle(titled: shuffleTitled))
+                        .controlButton()
+                        // A local album is on this device already.
+                        if collection.platform != .local { MusicDownloadButton(tracks: tracks, collection: collection).controlButton() }
                     }
-                    .labelStyle(TitledLabelStyle(titled: playTitled))
-                    .controlButton(prominent: true)
-                    Button { store.music.play(MusicQueue.shuffled(tracks, collection: collection)) } label: {
-                        Label(L10n.text("Shuffle"), systemImage: "shuffle")
-                    }
-                    .labelStyle(TitledLabelStyle(titled: shuffleTitled))
-                    .controlButton()
-                    // A local album is on this device already.
-                    if collection.platform != .local { MusicDownloadButton(tracks: tracks, collection: collection).controlButton() }
+                    .disabled(tracks.isEmpty)
+                    // Liking needs no tracks, so it stays usable while they load or fail.
                     MusicCollectionLikeButton(collection: collection, iconOnly: true).controlButton()
-                    if !picker.active { MusicSelectButton(picker: picker).labelStyle(.iconOnly).controlButton() }
+                    if !picker.active {
+                        MusicSelectButton(picker: picker).labelStyle(.iconOnly).controlButton().disabled(tracks.isEmpty)
+                    }
                 }
             }
-            .disabled(tracks.isEmpty)
         }
         .tvFocusSection()
     }

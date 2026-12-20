@@ -300,6 +300,7 @@ struct MusicNowPlaying: View {
             #endif
             if let track = music.track {
                 MusicVideoMenuItem(track: track)
+                MusicSongFindMenuItems(track: track)
                 MusicDownloadMenuItems(tracks: [track])
             }
             Button(role: .destructive) { music.stop() } label: { Label(L10n.text("Stop"), menuIcon: "xmark") }
@@ -381,6 +382,9 @@ struct MusicLyricsView: View {
                     lines(lyrics, current: music.currentLyric)
                 } else if music.lyricsLoading || music.busy {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if music.lyricsInstrumental {
+                    // A song with no words says so, rather than that its lyrics weren't found (#7417).
+                    EmptyResults(symbol: "music.note", title: L10n.text("Instrumental Music"), message: L10n.text("This song has no vocals, so there are no lyrics."), fills: true)
                 } else {
                     EmptyResults(symbol: "quote.bubble", title: L10n.text("No Lyrics"), message: L10n.text("Neither catalog has lyrics for this song."), fills: true)
                 }
@@ -944,7 +948,7 @@ struct MusicLevelGlyph: View {
     private static func catalogPlatform(_ platform: MusicPlatform) -> Bool {
         switch platform {
         case .qq, .netease, .migu, .kuwo: true
-        case .ext, .spider, .server, .local: false
+        case .ext, .spider, .server, .local, .cloud: false
         }
     }
 
@@ -1030,6 +1034,7 @@ struct MusicSettingsView: View {
     @State private var showsOrder = false
     #if os(tvOS)
     @StoredSetting(MusicPlayerSkin.key) private var skin = MusicPlayerSkin.standard
+    @StoredSetting(MusicRemoteSkipsSongs.key) private var remoteSkipsSongs = false
     #elseif os(iOS)
     @StoredSetting(MusicRemoteControl.lyricLineKey) private var lyricsInNowPlaying = false
     @StoredSetting(MusicRemoteControl.lyricModeKey) private var lyricMode = "full"
@@ -1066,6 +1071,10 @@ struct MusicSettingsView: View {
                     let choices = MusicPlayerSkin.offered
                     skin = choices[((choices.firstIndex(of: MusicPlayerSkin.shown(skin)) ?? 0) + 1) % choices.count]
                 }
+            }
+            // What Left and Right do in Now Playing (#4397).
+            TVSettingsSection(footer: L10n.text("Clicking left or right on the remote in Now Playing goes to the previous or next song, as in Apple Music, instead of back or ahead 10 seconds.")) {
+                TVSettingsToggle(title: L10n.text("Left and Right Change Songs"), isOn: $remoteSkipsSongs)
             }
             // The order music sources are asked in (owner 12-16).
             TVSettingsSection {

@@ -3284,9 +3284,12 @@ private struct DesktopPlaybackView: View {
                 .animation(.easeOut(duration: 0.2), value: showsChrome)
                 .animation(.smooth(duration: 0.25), value: session.playerNotice)
                 // The network speed line (#2261): the top corner across from the info panel, under the buttons while they show.
+                // With the controls hidden and Always Show keeping the time and battery in that corner, it sits under
+                // them instead of on them, as on iPhone (#7944).
                 if showsNetworkSpeed && session.error == nil && playingOn == nil {
                     PlaybackSpeedReadout(session: session)
-                        .padding(.trailing, 16).padding(.top, showsChrome ? 60 : 16)
+                        .padding(.trailing, 16)
+                        .padding(.top, showsChrome || (fullScreen && showsStatus && alwaysShowsStatus && !pip.active) ? 60 : 16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .animation(.easeOut(duration: 0.2), value: showsChrome)
                 }
@@ -3457,7 +3460,9 @@ private struct DesktopPlaybackView: View {
                 PlayerStatusBadge(grouped: false).shadow(color: .black.opacity(0.6), radius: 4)
             }
             HStack(spacing: 2) {
-                // With Yingxia found on an Apple TV or Mac, one menu holds those and AirPlay.
+                // With Yingxia found on an Apple TV or Mac, or a DLNA TV on the network, Play On holds those; on
+                // the Mac its menu has no AirPlay item (the iPhone's does), so AirPlay stays beside it rather
+                // than vanishing the moment a receiver is found.
                 if tvBrowser.receivers.isEmpty && CastController.shared.devices.isEmpty {
                     DesktopAirPlayButton(player: session.player)
                         .frame(width: 34, height: 34)
@@ -3468,6 +3473,10 @@ private struct DesktopPlaybackView: View {
                         session.pausePlayback()
                         playingOn = receiver
                     }
+                    DesktopAirPlayButton(player: session.player)
+                        .frame(width: 34, height: 34)
+                        .playerBarButton()
+                        .help(L10n.text("AirPlay"))
                 }
                 if pip.supported {
                     barButton(pip.active ? "pip.exit" : "pip.enter", L10n.text("Picture in Picture")) { pip.toggle() }
@@ -4135,23 +4144,37 @@ struct MediaAudioMenus: View {
     let session: PlaybackSession
 
     var body: some View {
+        if PlayerAudioPicker.offered(session) {
+            Menu(L10n.text("Audio")) { PlayerAudioPicker(session: session) }
+        }
+    }
+}
+
+/// The sound tracks to choose between, as one inline picker: mpv's tracks while it plays a file with more than one,
+/// else the choices a file offers that AVFoundation can't switch between (#428, #1694), else the item's audible media
+/// selection group. The Mac's Audio submenu and the player panel's Audio page (`PlayerPanel`) both show it.
+struct PlayerAudioPicker: View {
+    let session: PlaybackSession
+
+    static func offered(_ session: PlaybackSession) -> Bool {
+        if let mpv = session.mpv, mpv.audioTracks.count > 1 { return true }
+        return session.audioChoices.count > 1 || (session.mediaTracks.audio?.options.count ?? 0) > 1
+    }
+
+    var body: some View {
         if let mpv = session.mpv, mpv.audioTracks.count > 1 {
-            Menu(L10n.text("Audio")) { MPVAudioPicker(session: session, playback: mpv) }
+            MPVAudioPicker(session: session, playback: mpv)
         } else if session.audioChoices.count > 1 {
-            Menu(L10n.text("Audio")) {
-                Picker(L10n.text("Audio"), selection: Binding(get: { session.audioChoice }, set: { if let id = $0 { session.chooseAudio(id) } })) {
-                    ForEach(session.audioChoices) { Text($0.label).tag(Optional($0.id)) }
-                }
-                .pickerStyle(.inline)
+            Picker(L10n.text("Audio"), selection: Binding(get: { session.audioChoice }, set: { if let id = $0 { session.chooseAudio(id) } })) {
+                ForEach(session.audioChoices) { Text($0.label).tag(Optional($0.id)) }
             }
+            .pickerStyle(.inline)
         } else if let audio = session.mediaTracks.audio, audio.options.count > 1 {
-            Menu(L10n.text("Audio")) {
-                Picker(L10n.text("Audio"), selection: Binding(get: { session.mediaTracks.selected(in: audio) },
-                                                              set: { if let option = $0 { session.chooseAudioTrack(option, in: audio.group) } })) {
-                    ForEach(audio.options, id: \.self) { Text(audio.name($0)).tag(Optional($0)) }
-                }
-                .pickerStyle(.inline)
+            Picker(L10n.text("Audio"), selection: Binding(get: { session.mediaTracks.selected(in: audio) },
+                                                          set: { if let option = $0 { session.chooseAudioTrack(option, in: audio.group) } })) {
+                ForEach(audio.options, id: \.self) { Text(audio.name($0)).tag(Optional($0)) }
             }
+            .pickerStyle(.inline)
         }
     }
 }

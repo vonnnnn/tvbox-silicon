@@ -462,7 +462,7 @@ struct NovelPageKey: Equatable {
             guard let place, chapters.indices.contains(place.chapter), let content = contents[place.chapter] else { return }
             saved = Date()
             let length = max(1, NovelTypeStyle.length(content))
-            NovelStore.shared.record(book, chapter: chapters[place.chapter], count: chapters.count, position: Double(place.location) / Double(length))
+            NovelStore.shared.record(book, chapter: chapters[place.chapter], count: chapters.count, position: Double(place.location) / Double(length), chapters: chapters)
         } else {
             guard let anchor, let at = lineIndex[anchor], lines.indices.contains(at) else { return }
             let line = lines[at]
@@ -470,7 +470,7 @@ struct NovelPageKey: Equatable {
             saved = Date()
             let count = max(1, counts[line.chapter] ?? 1)
             NovelStore.shared.record(book, chapter: chapters[line.chapter], count: chapters.count,
-                                     position: Double(line.offset) / Double(count), deferDiskWrite: !force)
+                                     position: Double(line.offset) / Double(count), chapters: chapters, deferDiskWrite: !force)
         }
     }
 
@@ -766,6 +766,19 @@ struct NovelReaderView: View {
         // The theme's pair, with either half set apart from it (#3204, #3231); in Automatic the dark half may
         // follow a second theme (#3230).
         let theme = activeTheme.colors(dark: dark)
+        // A single colour set apart from the theme is chosen against one appearance: black text picked
+        // in the light, say. In Automatic the theme's other half flips with the system, so keeping the
+        // lone override then pairs it with a background it was never chosen for (dark page, black text).
+        // A lone override that belongs to the other appearance stands down until the system flips back;
+        // a pair set together is kept in both.
+        if store.appearance == .automatic {
+            let darkText = [.black, .sepia, .blue].contains(store.textColor)
+            let lightPage = [.white, .gray, .sepia, .green].contains(store.pageColor)
+            if dark, store.pageColor == .theme, darkText { return (theme.background, theme.text) }
+            if dark, store.textColor == .theme, lightPage { return (theme.background, theme.text) }
+            if !dark, store.pageColor == .theme, store.textColor == .white { return (theme.background, theme.text) }
+            if !dark, store.textColor == .theme, store.pageColor == .black { return (theme.background, theme.text) }
+        }
         return (store.pageColor.color ?? theme.background, store.textColor.color ?? theme.text)
     }
     private var style: NovelTypeStyle {
@@ -842,11 +855,13 @@ struct NovelReaderView: View {
             }
             #if os(macOS)
             .frame(minWidth: 460, minHeight: 520)
+            #elseif !os(tvOS)
+            .presentationBackground(colors.background)
             #endif
         }
         .sheet(isPresented: $showDownload) {
             NovelDownloadSheet(model: model,
-                               colors: NovelListColors(background: colors.background, text: colors.text, accent: colors.text),
+                               colors: NovelListColors(background: colors.background, text: colors.text, accent: Brand.accent),
                                close: { showDownload = false })
             #if os(macOS)
             .frame(width: 500, height: 620)
@@ -1271,6 +1286,9 @@ struct NovelReaderView: View {
                 await next.open(target, position: position)
                 if let failure = next.failure { throw TVError.unsupported(failure) }
                 store.switchSource(of: old, to: filled, chapters: list)
+                // Read Aloud is bound to the old model: left running it would keep reading the old
+                // source's text over the new page, with the reader showing no way to stop it.
+                if readAloud.isReading(model) { readAloud.stop() }
                 model = next
                 next.save(force: true)
             } catch is CancellationError {
@@ -1480,6 +1498,12 @@ struct NovelReaderView: View {
                     .buttonStyle(NovelRoundButtonStyle(size: 40))
                     .accessibilityLabel(L10n.text("Close"))
                     .accessibilityIdentifier("novel.reader.close")
+                #if !os(tvOS)
+                if Incognito.shared.isOn {
+                    IncognitoMenu(iconOnly: true)
+                        .frame(width: 40, height: 40)
+                }
+                #endif
                 VStack(spacing: 2) {
                     Text(ContentText.display(model.book.name)).font(.footnote.weight(.semibold))
                     Text(model.currentTitle).font(.caption2).opacity(0.6)
@@ -1558,6 +1582,10 @@ struct NovelReaderView: View {
                 // as options changed (#4493, #4759). Cap it near the text panel's height and scroll the rest,
                 // so both panels open the same way and the page stays put.
                 ScrollView { themeSettings }
+                    #if os(iOS)
+                    // The indicator otherwise runs over the switch and the photo picker while scrolling.
+                    .scrollIndicators(.hidden)
+                    #endif
                     .frame(maxHeight: themePanelMaxHeight)
             case .listen: NovelReadAloudPanel(model: model, text: colors.text, start: startReading)
             case nil: EmptyView()
@@ -2232,9 +2260,13 @@ struct NovelReaderView: View {
             #if os(iOS)
             // Off by default: the status bar shows with the controls only, as before.
             HStack(spacing: 12) {
-                Text(L10n.text("Always Show Status Bar")).font(.caption).opacity(0.75).lineLimit(1)
-                Spacer(minLength: 0)
-                Toggle(L10n.text("Always Show Status Bar"), isOn: $store.alwaysShowStatusBar).labelsHidden()
+                Text(L10n.text("Always Show Status Bar")).font(.caption).opacity(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Toggle(L10n.text("Always Show Status Bar"), isOn: $store.alwaysShowStatusBar)
+                    .labelsHidden()
+                    .fixedSize()
+                    .padding(.trailing, 8)
             }
             #endif
             #if !os(tvOS)
@@ -2832,7 +2864,7 @@ private struct NovelReaderContents: View {
             } else {
                 let book = model.book, displayChapters = model.displayChapters
                 NovelChapterList(book: book, chapters: displayChapters, current: model.currentChapter,
-                                 colors: NovelListColors(background: colors.background, text: colors.text, accent: colors.text)) { open($0, 0) }
+                                 colors: NovelListColors(background: colors.background, text: colors.text, accent: Brand.accent)) { open($0, 0) }
                     download: { indexes in
                         _ = await NovelBooks.shared.downloadChapters(book, chapters: displayChapters, indexes)
                     }
